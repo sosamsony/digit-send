@@ -76,7 +76,7 @@ have had similar ideas, and their takes are all worth a look:
   action.
 - [divan/txqr](https://github.com/divan/txqr) (2018): animated QR plus
   fountain codes in Go, with two excellent write-ups on why fountain coding
-  beats sequential looping.
+  beats sequential looping..
 - [sz3/libcimbar](https://github.com/sz3/libcimbar): goes past QR entirely
   with a custom high-density color code purpose-built for this channel.
 
