@@ -26,7 +26,7 @@ import { licenseBanner } from "./build/license-banner";
 // — scrapers are inconsistent about resolving relative ones. Override with
 // VITE_SITE_URL when deploying somewhere else; nothing else depends on it, and
 // the build still works under any subpath.
-const SITE_URL = process.env.VITE_SITE_URL ?? "https://decimen.app/";
+const SITE_URL = process.env.VITE_SITE_URL ?? "https://digit-send.vercel.app/";
 
 // HTTPS always: the receiver needs getUserMedia, and on insecure origins
 // that API does not exist at all — a phone reaching this server over the LAN
