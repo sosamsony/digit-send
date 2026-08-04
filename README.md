@@ -80,7 +80,7 @@ have had similar ideas, and their takes are all worth a look:
 - [sz3/libcimbar](https://github.com/sz3/libcimbar): goes past QR entirely
   with a custom high-density color code purpose-built for this channel.
 
-Built by [Evan Crawley (Bash Alarmist)](https://www.linkedin.com/in/evan-crawley), with
+Built by [Samson Sanyaolu](https://www.linkedin.com/in/sosamsony), with
 [node-qrcode](https://github.com/soldair/node-qrcode) and
 [zxing-wasm](https://github.com/Sec-ant/zxing-wasm).
 
