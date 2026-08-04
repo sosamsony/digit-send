@@ -22,76 +22,101 @@ import { emitAs } from "./build/emit-as";
 import { rootPwaHead } from "./build/root-pwa-head";
 import { licenseBanner } from "./build/license-banner";
 
-// Where the site is published, used only to make the social-card URLs absolute
-// — scrapers are inconsistent about resolving relative ones. Override with
-// VITE_SITE_URL when deploying somewhere else; nothing else depends on it, and
-// the build still works under any subpath.
-const SITE_URL = process.env.VITE_SITE_URL ?? "https://digit-send.vercel.app/";
+/**
+ * Public production URL.
+ *
+ * Override during deployment with:
+ * VITE_SITE_URL=https://yourdomain.com/
+ */
+const SITE_URL =
+  process.env.VITE_SITE_URL ?? "https://digit-send.vercel.app/";
 
-// HTTPS always: the receiver needs getUserMedia, and on insecure origins
-// that API does not exist at all — a phone reaching this server over the LAN
-// gets no camera on plain http (browser rule, localhost-only exemption).
-// The generated cert is self-signed: tap through the warning once on the
-// phone and the page is still a secure context, so the camera works.
-//
-// Modes:
-//   (default)           the site — three pages, PWA, offline after first visit
-//   demo                sender locked to the bundled payloads
-//   standalone-send     one self-contained decimen-sender.html
-//   standalone-receive  one self-contained decimen-receiver.html
-//
-// The plugins live in build/, one file each.
-
-const pkg = JSON.parse(readFileSync(resolve(__dirname, "package.json"), "utf8")) as {
+const pkg = JSON.parse(
+  readFileSync(resolve(__dirname, "package.json"), "utf8"),
+) as {
   version: string;
 };
 
 /**
- * Short commit hash for the footer, "-dirty" appended when the build includes
- * uncommitted work. A standalone file found on a USB stick months later can
- * then say exactly what it was built from. "unknown" outside a git checkout
- * (a source tarball still has to build).
+ * Returns the short Git commit hash.
+ * Adds "-dirty" when uncommitted changes exist.
  */
 function buildId(): string {
-  const git = (cmd: string) =>
-    execSync(cmd, { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  const git = (command: string) =>
+    execSync(command, {
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+      .toString()
+      .trim();
+
   try {
     const hash = git("git rev-parse --short HEAD");
-    return git("git status --porcelain").length > 0 ? `${hash}-dirty` : hash;
+    const hasUncommittedChanges =
+      git("git status --porcelain").length > 0;
+
+    return hasUncommittedChanges ? `${hash}-dirty` : hash;
   } catch {
     return "unknown";
   }
 }
 
-/** Render a <select>'s options from the canonical lists in send-settings.ts. */
-const selectOptions = (values: readonly number[], selected: number) =>
+/**
+ * Builds HTML option elements from the canonical settings arrays.
+ */
+const selectOptions = (
+  values: readonly number[],
+  selected: number,
+): string =>
   values
-    .map((v) => (v === selected ? `<option selected>${v}</option>` : `<option>${v}</option>`))
+    .map((value) =>
+      value === selected
+        ? `<option selected>${value}</option>`
+        : `<option>${value}</option>`,
+    )
     .join("");
 
-// One token set for every mode — the standalone pages carry these tokens too.
 const TOKENS = {
   MAX_FILE_LABEL,
   MAX_SNIPPET_LABEL,
   SITE_URL,
   OG_IMAGE: new URL("og.png", SITE_URL).href,
-  TX_FPS_OPTIONS: selectOptions(TX_FPS_OPTIONS, DEFAULT_TX_FPS),
-  FRAME_BYTES_OPTIONS: selectOptions(FRAME_BYTES_OPTIONS, DEFAULT_FRAME_BYTES),
+  TX_FPS_OPTIONS: selectOptions(
+    TX_FPS_OPTIONS,
+    DEFAULT_TX_FPS,
+  ),
+  FRAME_BYTES_OPTIONS: selectOptions(
+    FRAME_BYTES_OPTIONS,
+    DEFAULT_FRAME_BYTES,
+  ),
   APP_VERSION: pkg.version,
   BUILD_ID: buildId(),
 };
 
 export default defineConfig(({ mode }) => {
-  const standalone = mode === "standalone-send" || mode === "standalone-receive";
-  const page = mode === "standalone-send" ? "send" : "receive";
+  const standalone =
+    mode === "standalone-send" ||
+    mode === "standalone-receive";
+
+  const page =
+    mode === "standalone-send" ? "send" : "receive";
+
+  const outputFile =
+    page === "send"
+      ? "decimen-sender.html"
+      : "decimen-receiver.html";
+
   const outDir = "dist-standalone";
 
   if (standalone) {
     return {
       base: "./",
-      // The bundled demo PNGs are fetched by relative URL, which a single file
-      // has no way to satisfy — copying them here would just litter the output.
+
+      /*
+       * Standalone files cannot load assets from public/ because all
+       * required assets must be embedded into the generated HTML file.
+       */
       publicDir: false,
+
       plugins: [
         htmlTokens(TOKENS),
         useInlineVariants(__dirname),
@@ -100,29 +125,58 @@ export default defineConfig(({ mode }) => {
         standaloneCsp(page),
         viteSingleFile(),
         licenseBanner(pkg.version),
-        emitAs(outDir, `${page}/index.html`, `decimen-${page === "send" ? "sender" : "receiver"}.html`),
+
+        /*
+         * With a single Rollup HTML input, Vite generates:
+         *
+         * dist-standalone/index.html
+         *
+         * Rename it to:
+         *
+         * dist-standalone/decimen-sender.html
+         * or
+         * dist-standalone/decimen-receiver.html
+         */
+        emitAs(outDir, "index.html", outputFile),
       ],
-      // Workers are bundled in their own Rollup pass and do not inherit the
-      // plugin list, so both plugins have to be registered again here.
-      worker: { format: "iife", plugins: () => [useInlineVariants(__dirname), inlineZxingWasm()] },
+
+      worker: {
+        format: "iife",
+        plugins: () => [
+          useInlineVariants(__dirname),
+          inlineZxingWasm(),
+        ],
+      },
+
       build: {
         outDir,
+
+        /*
+         * Keep the sender file when the receiver build runs immediately
+         * afterward.
+         */
         emptyOutDir: false,
+
         assetsInlineLimit: Number.MAX_SAFE_INTEGER,
-        rollupOptions: { input: resolve(__dirname, `${page}/index.html`) },
+
+        rollupOptions: {
+          input: resolve(__dirname, `${page}/index.html`),
+        },
       },
     };
   }
 
   return {
     base: "./",
+
     plugins: [
       htmlTokens(TOKENS),
       basicSsl(),
+
       VitePWA({
         registerType: "autoUpdate",
-        // We inject our own registration — see rootPwaHead().
         injectRegister: false,
+
         manifest: {
           name: "Decimen Optical Transfer",
           short_name: "Decimen",
@@ -132,64 +186,79 @@ export default defineConfig(({ mode }) => {
           background_color: "#070a11",
           display: "standalone",
           start_url: "./",
-          // Real icons, not the demo payload image this once pointed at. The
-          // maskable variant keeps the mark inside the launcher's safe zone;
-          // Android needs 192 + 512 with honest sizes to consider the app
-          // installable at all.
+
           icons: [
-            { src: "icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-            { src: "icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
-            { src: "icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+            {
+              src: "icon-192.png",
+              sizes: "192x192",
+              type: "image/png",
+              purpose: "any",
+            },
+            {
+              src: "icon-512.png",
+              sizes: "512x512",
+              type: "image/png",
+              purpose: "any",
+            },
+            {
+              src: "icon-maskable-512.png",
+              sizes: "512x512",
+              type: "image/png",
+              purpose: "maskable",
+            },
           ],
         },
+
         workbox: {
-          // Without this a rebuilt site serves stale pages indefinitely.
-          // `registerType: "autoUpdate"` gives the new worker skipWaiting(), so
-          // it activates at once — but activating is not the same as taking
-          // over: an already-open tab stays bound to the OLD worker, which goes
-          // on serving the previous precache. The visible symptom is that a
-          // hard reload shows your changes and an ordinary one undoes them,
-          // because only the hard reload bypasses the service worker.
-          // clientsClaim() makes the new worker adopt open clients immediately.
           clientsClaim: true,
-          // The decoder wasm is 940 KB and is the whole point of caching this
-          // app offline, so it has to be allowed past the default size limit.
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
-          globPatterns: ["**/*.{js,css,html,wasm,png,svg}"],
-          // Received media plays from the Cache API at a real URL: iOS Safari
-          // will not reliably play a blob: URL handed to <video>/<audio>, but
-          // WebKit's media loader is happy with ranged HTTP responses. The
-          // receiver fills this cache (see servableMediaUrl in receive/main.ts)
-          // and workbox's rangeRequests plugin answers AVFoundation's Range
-          // probes from it.
+          globPatterns: [
+            "**/*.{js,css,html,wasm,png,svg}",
+          ],
+
           runtimeCaching: [
             {
               urlPattern: /\/received-media\//,
               handler: "CacheOnly" as const,
+
               options: {
                 cacheName: "received-media",
                 rangeRequests: true,
-                matchOptions: { ignoreSearch: true },
+                matchOptions: {
+                  ignoreSearch: true,
+                },
               },
             },
           ],
         },
       }),
+
       rootPwaHead(),
       licenseBanner(pkg.version),
     ],
+
     build: {
       rollupOptions: {
         input: {
           index: resolve(__dirname, "index.html"),
           send: resolve(__dirname, "send/index.html"),
-          receive: resolve(__dirname, "receive/index.html"),
+          receive: resolve(
+            __dirname,
+            "receive/index.html",
+          ),
         },
       },
     },
-    // host: true on both so a phone on the LAN can reach either the dev server
-    // or the built bundle that `npm run serve` previews.
-    server: { host: true },
-    preview: { host: true },
+
+    /*
+     * Allows other devices on your local network to open the app.
+     */
+    server: {
+      host: true,
+    },
+
+    preview: {
+      host: true,
+    },
   };
 });
