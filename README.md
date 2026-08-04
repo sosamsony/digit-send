@@ -8,7 +8,7 @@ The payload travels as light.
 
 ## Try it
 
-### **→ [decimen.app](https://decimen.app/)**
+### **→ [digitsend.app](https://digitsend.app/)**
 
 Open it on both devices and go — nothing to install. Works offline after the
 first visit, and installs as an app on both iOS and Android if you want it on
